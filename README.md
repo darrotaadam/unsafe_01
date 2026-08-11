@@ -4,6 +4,7 @@
 
 
 ## Test 01
+**Créer des pointeurs**
 ```rust
 fn main() {
     println!("Hello, world!");
@@ -129,3 +130,31 @@ fn main(){
 * Dans les deux cas *a* et *b* sont allouées sur la stackframe de *main*.
 * Pour *b* et l'appel à *Sphere::new* main fournit lors de l'appel un pointeur vers un espace capable de contenir une *Sphere*, c'est à cette addresse que la fonction *new* va écrire la structure.
 * On peut retenir : `Une fonction qui crée et renvoie un type T attend un espace size(T) chez l'appelant pour écrire, à moins que size(T) soit assez petit pour passer dans des registres que l'appelant déverse alors soit dans un espace sur la stackframe ou dans un buffer de la heap`
+
+
+
+
+
+
+
+
+
+
+
+## Test 02
+
+**Lire en mémoire**
+
+```rust
+fn unsafe_02(){
+    let m = main as *const [u8;16]; // slice de 16 bytes non signés
+
+    unsafe{
+        println!("main function code starts with {:x?} \nat address {:x?}",*m, m);
+    }
+}
+```
+
+`main function code starts with [56, 57, 53, 48, 83, ec, 60, 48, 8d, d, 82, 63, 1, 0, ba, 1d] at address 0x7ff7728d1030`
+
+![main_bytes](main_disas_bytes.jpg)
