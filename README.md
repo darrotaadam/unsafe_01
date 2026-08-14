@@ -104,7 +104,7 @@ unsafe_01[6176ccb230e986f6]::main:
 * Les variables sont allouées sur la stack : 
 
 
-
+## Test 01.5
 
 **Stack vs Heap allocation**   
 Prenons l'exemple suivant: 
@@ -123,21 +123,154 @@ impl Sphere{
 
 // main.rs
 fn main(){
+    
     let a = Sphere{    center:(0f32, 0f32, 0f32), radius:10f32  }  ;
-    let b = Sphere::new(    (0f32, 0f32, 0f32), 10f32  );
+    let b = Sphere::new(    (1f32, 0f32, 0f32), 1f32);
+
+    println!("size of Struct : {} bytes",size_of::<Sphere>());
+
+    let a_bytes: *const [u8; size_of::<Sphere>()] = &raw const a as *const [u8; size_of::<Sphere>()] ;
+    let b_bytes: *const [u8; size_of::<Sphere>()] = &raw const b as *const [u8; size_of::<Sphere>()] ;
+    unsafe {
+        println!("a content : {:02x?}", *a_bytes);
+        println!("b content : {:02x?}", *b_bytes);
+    }
 }
 ```
+```powershell
+size of Struct : 16 bytes
+a content : [00, 00, 00, 00, 00, 00, 00, 00, 00, 00, 00, 00, 00, 00, 20, 41]
+b content : [00, 00, 80, 3f, 00, 00, 00, 00, 00, 00, 00, 00, 00, 00, 80, 3f]
+```
+
 * Dans les deux cas *a* et *b* sont allouées sur la stackframe de *main*.
 * Pour *b* et l'appel à *Sphere::new* main fournit lors de l'appel un pointeur vers un espace capable de contenir une *Sphere*, c'est à cette addresse que la fonction *new* va écrire la structure.
 * On peut retenir : `Une fonction qui crée et renvoie un type T attend un espace size(T) chez l'appelant pour écrire, à moins que size(T) soit assez petit pour passer dans des registres que l'appelant déverse alors soit dans un espace sur la stackframe ou dans un buffer de la heap`
 
+**Désassemblage de main**
+```powershell
+cargo asm  structs_heap_stack_analys[aacea37e1bfb428b]::main
+push    rsi
+push    rdi
+sub     rsp, 88
+movaps  xmm0, xmmword, ptr, [rip, +, __xmm@41200000000000000000000000000000]   # --> 128 bits const for a
+movaps  xmmword, ptr, [rsp, +, 48], xmm0                                       # --> rsp+48 = &a
+movss   xmm0, dword, ptr, [rip, +, __real@3f800000]     # --> 1f32 (a.center.x)
+movlps  qword, ptr, [rsp, +, 32], xmm0
+mov     dword, ptr, [rsp, +, 40], 0
+lea     rsi, [rsp, +, 72]   # --> &b   
+lea     rdx, [rsp, +, 32]
+movss   xmm2, dword, ptr, [rip, +, __real@3f800000]    # --> 1f32
+mov     rcx, rsi   # passé en paramètre pour Sphere::new
+call    <SphereLib[3d1823d501ffedf2]::Sphere>::new
+lea     rax, [rip, +, anon.cece4c8855c026a467f5fd042c88a0cf.2]
+mov     qword, ptr, [rsp, +, 32], rax
+lea     rax, [rip, +, _RNvXsi_NtNtNtCs55qC6OcLGgs_4core3fmt3num3impjNtB9_7Display3fmt]
+mov     qword, ptr, [rsp, +, 40], rax
+lea     rcx, [rip, +, anon.cece4c8855c026a467f5fd042c88a0cf.3]
+lea     rdx, [rsp, +, 32]
+call    std[fc79cc53f84b73ec]::io::stdio::_print
+lea     rax, [rsp, +, 48]  # --> &a
+mov     qword, ptr, [rsp, +, 32], rax
+lea     rdi, [rip, +, _RNvXsa_NtCs55qC6OcLGgs_4core5arrayAhj10_NtNtB7_3fmt5Debug3fmtCseFcySHoaEn7_25structs_heap_stack_analys]
+mov     qword, ptr, [rsp, +, 40], rdi
+lea     rcx, [rip, +, anon.cece4c8855c026a467f5fd042c88a0cf.4]
+lea     rdx, [rsp, +, 32]
+call    std[fc79cc53f84b73ec]::io::stdio::_print
+mov     qword, ptr, [rsp, +, 32], rsi   # --> rsi inchangé (observé au débogueur) : rsp+72 : &b
+mov     qword, ptr, [rsp, +, 40], rdi
+lea     rcx, [rip, +, anon.cece4c8855c026a467f5fd042c88a0cf.5]
+lea     rdx, [rsp, +, 32]
+call    std[fc79cc53f84b73ec]::io::stdio::_print
+nop
+add     rsp, 88
+pop     rdi
+pop     rsi
+ret
+```
+
+**Remarques sur le code généré :**
+* Il s'agit du code avant la phase de link, donc le code du binaire final peut être différent si il y a des LTO (Linker-Time Optimization)
+* On note plusieurs utilisations de *[rsp, +, 32]* en *qword* (8 octets) : Il s'agit d'un espace réutilisé pour plusieurs étapes du code et non d'une même donnée utile tout au long de la fonction
+* Pour éviter les optimisations du linker et du compilateur j'ai rajouté ça dans le Cargo.toml : 
+    ```
+    [profile.release]
+    lto = false         # désactive optimisations linker
 
 
+    [lib]               # déplacement de la structure Sphere dans une lib à part pour éviter les raccourcis par le compilateur
+    name = "SphereLib"
+    path = "src/sphere.rs"
+    ```
+*Constante **41200000000000000000000000000000** pour a :*    
+```asm
+                        .rdata                                          XREF[1]:     main:140001036(R)  
+                        __xmm@41200000000000000000000000000000
+140017370 00              ??         00h
+140017371 00              ??         00h
+140017372 00              ??         00h
+140017373 00              ??         00h
+140017374 00              ??         00h
+140017375 00              ??         00h
+140017376 00              ??         00h
+140017377 00              ??         00h
+140017378 00              ??         00h
+140017379 00              ??         00h
+14001737a 00              ??         00h
+14001737b 00              ??         00h
+14001737c 00              ??         00h
+14001737d 00              ??         00h
+14001737e 20              ??         20h     
+14001737f 41              ??         41h    A
+
+```
+*Constante **3f800000** pour 1f32 :*
+```assembly
+                        __real@3f800000                                 XREF[1]:     main:140001042(R)  
+140017380 00 00 80 3f     undefined4 3F800000h
+140017384 00              ??         00h
+140017385 00              ??         00h
+140017386 00              ??         00h
+140017387 00              ??         00h
+```
+![IEEE-754](IEEE-754.jpg)
+
+**Désassemblage de Sphere::new**
+* Avec cargo asm : 
+    ```powershell
+    cargo asm '<SphereLib[9ea165d2d5592340]::Sphere>::new'       
+    <SphereLib[9ea165d2d5592340]::Sphere>::new:
+    # rcx   : *Sphere           = buffer struct 
+    # xmm2  : f32               = radius
+    # rdx   : *(f32,f32,f32)    = tuple (x,y,z)
+    mov     ecx, dword, ptr, [rdx, +, 8]
+    mov     dword, ptr, [rax, +, 8], ecx
+    mov     rcx, qword, ptr, [rdx]
+    mov     qword, ptr, [rax], rcx
+    movss   dword, ptr, [rax, +, 12], xmm2
+    ret
+    ```
+* Dans ghidra : 
+    ```assembly
+                            **************************************************************
+                            * <SphereLib[3d1823d501ffedf2]::Sphere>::new                 *
+                            **************************************************************
+        140001350 48 89 c8        MOV        RAX,RCX                            # rax = *Sphere                 (avant initialisation)
+        140001353 8b 4a 08        MOV        ECX,dword ptr [RDX + 0x8]          # ecx = z
+        140001356 89 48 08        MOV        dword ptr [RAX + 0x8],ECX          # creation de sphere[8:12]      (sphere.center.z)
+        140001359 48 8b 0a        MOV        RCX,qword ptr [RDX]                # rcx = (x,y)
+        14000135c 48 89 08        MOV        qword ptr [RAX],RCX                # creation de Sphere[0:8]       (sphere.center.(x,y))
+        14000135f f3 0f 11        MOVSS      dword ptr [RAX + 0xc],XMM2         # creation de Sphere[12:16]     (sphere.radius)
+                    50 0c
+        140001364 c3              RET
+
+    ```
 
 
-
-
-
+**Conclusion**
+```
+On a montré qu'une structure créée dans une fonction ou avec un constructeur est toujours allouée sur la stackframe de la fonction la plus basse qui la définit (ici main). Pour avoir une structure sur la heap il faudrait utiliser des Box, faire un appel à un allocateur dynamique type malloc, ou passer par le noyau (mmap / VirtualAlloc)  
+```
 
 
 
